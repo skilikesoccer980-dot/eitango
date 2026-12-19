@@ -120,13 +120,9 @@ function summarize() {
     if (s === 'mastered') st.mastered++;
     if (s === 'weak') st.weak++;
   });
-  let cleared = 0;
-  for (const st of stages) {
-    st.cleared = st.total > 0 && st.mastered === st.total;
-    if (st.cleared && cleared === st.stage - 1) cleared = st.stage;
-  }
-  cleared = Math.max(cleared, S.cleared || 0);
-  stages.forEach(st => { st.unlocked = st.stage <= cleared + 1; });
+  // どのステージからでも挑戦できる。クリア数は一度増えたら減らさない
+  stages.forEach(st => { st.cleared = st.total > 0 && st.mastered === st.total; st.unlocked = true; });
+  const cleared = Math.max(stages.filter(st => st.cleared).length, S.cleared || 0);
   return { stages, cleared, mastered: stages.reduce((a, s) => a + s.mastered, 0) };
 }
 function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
@@ -284,8 +280,8 @@ function reviewCard() {
 function renderStages() {
   const sum = summarize(), size = S.settings.stageSize;
   document.getElementById('tabBody').innerHTML = `<div class="card"><b>${esc(S.name)}</b> さん<br>
-      <span class="small">クリア：ステージ ${sum.cleared} ／ ${sum.stages.length}　・　覚えた単語：${sum.mastered} 語</span><br>
-      <span class="small"><b>別の日に</b>${S.settings.masterStreak}回続けて正解すると「覚えた」になります（同じ日に何回正解しても1回です）。ステージの${size}語をすべて覚えるとクリアです。</span></div>` +
+      <span class="small">クリアしたステージ：${sum.cleared} ／ ${sum.stages.length}　・　覚えた単語：${sum.mastered} 語</span><br>
+      <span class="small"><b>別の日に</b>${S.settings.masterStreak}回続けて正解すると「覚えた」になります（同じ日に何回正解しても1回です）。ステージの${size}語をすべて覚えるとクリアです。どのステージからでも挑戦できます。</span></div>` +
     dueCard() + reviewCard() +
     sum.stages.map(st => {
       const pct = st.total ? Math.round(st.mastered / st.total * 100) : 0;
@@ -303,10 +299,10 @@ function renderStages() {
 function renderClass() {
   const b = S.board, body = document.getElementById('tabBody');
   if (!b) { body.innerHTML = '<div class="card small">ネットにつながると表示されます</div>'; return; }
-  body.innerHTML = `<div class="card"><div class="small" style="margin-bottom:6px">全${b.stageCount}ステージ（${b.totalWords}語）　クリア数の多い順<br>${fmtTime(S.boardAt)} 時点（ネットにつながるたびに更新）</div>` +
+  body.innerHTML = `<div class="card"><div class="small" style="margin-bottom:6px">全${b.stageCount}ステージ（${b.totalWords}語）　クリアしたステージが多い順<br>${fmtTime(S.boardAt)} 時点（ネットにつながるたびに更新）</div>` +
     b.list.map((s, i) => `<div class="row ${s.name === S.name ? 'me' : ''}">
       <div><b>${i + 1}.</b> ${esc(s.name)}<div class="small">学習 ${s.learned} 語・覚えた ${s.mastered} 語${s.last ? '・最終 ' + esc(s.last) : ''}</div></div>
-      <span class="badge ${s.cleared === b.stageCount && s.cleared > 0 ? 'top' : ''}">${s.cleared ? 'ステージ' + s.cleared : 'まだ'}</span></div>`).join('') + `</div>`;
+      <span class="badge ${s.cleared === b.stageCount && s.cleared > 0 ? 'top' : ''}">${s.cleared ? s.cleared + 'ステージクリア' : 'まだ'}</span></div>`).join('') + `</div>`;
 }
 function renderWords() {
   const labels = { weak: '苦手', learning: 'あと少し', mastered: '覚えた' };
@@ -364,10 +360,12 @@ function answer(i) {
 }
 function record(no, ok) {
   const ev = { no, ok, day: today(), t: Date.now() };
+  const st = stageOf(no), was = summarize().stages[st - 1].cleared;
   S.rec[no] = applyAnswer(S.rec[no], ok, ev.day);
   S.pending.push(ev);
   const sum = summarize();
-  if (sum.cleared > (S.cleared || 0)) { V.newlyCleared = sum.cleared; S.cleared = sum.cleared; }
+  if (!was && sum.stages[st - 1].cleared) V.newlyCleared = st;
+  S.cleared = sum.cleared;
   save();
 }
 function quitQuiz() {
